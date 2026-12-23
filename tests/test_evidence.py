@@ -15,6 +15,9 @@ from foreman.evidence import (
 from foreman.extensions import load_foreman_file_config
 from foreman.responsibilities import Check
 
+CR = chr(13)
+LF = chr(10)
+
 
 @pytest.mark.asyncio
 async def test_command_evidence_records_exit_and_bounded_output(tmp_path) -> None:
@@ -37,9 +40,17 @@ async def test_command_evidence_records_exit_and_bounded_output(tmp_path) -> Non
     assert result.provider_id == "command.example"
     assert result.status == "completed"
     assert result.exit_code == 7
-    assert result.stdout_tail.endswith("x" * 99 + "\n")
+    # The bound is in bytes and the child ends lines with CRLF on Windows, so
+    # the tail carries 98 x's there and 99 on POSIX. Contract: the last line is
+    # all x's, it is terminated, and the raw tail stays within the byte limit.
+    tail = result.stdout_tail.replace(CR, "")
+    assert tail.endswith(LF)
+    marker, _, last_line = tail.rstrip(LF).rpartition(LF)
+    assert "earlier bytes omitted" in marker
+    assert set(last_line) == {"x"}
+    assert len(last_line.encode("utf-8")) <= 100
     assert "earlier bytes omitted" in result.stdout_tail
-    assert result.stderr_tail == "problem\n"
+    assert result.stderr_tail.replace(CR, "") == "problem" + LF
 
 
 @pytest.mark.asyncio

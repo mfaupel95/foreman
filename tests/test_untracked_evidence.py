@@ -68,7 +68,9 @@ def test_untracked_evidence_truncates_large_files(tmp_path) -> None:
 
 def test_untracked_evidence_byte_limit_counts_bytes_not_chars(tmp_path) -> None:
     # あ is 3 bytes in UTF-8: 201 characters but 601 bytes on disk.
-    (tmp_path / "cjk.py").write_text("あ" * 200 + "\n", encoding="utf-8")
+    # Written as bytes: write_text would translate "\n" to CRLF on Windows and
+    # the file would be 602 bytes, which is what the assertion measures.
+    (tmp_path / "cjk.py").write_bytes(("あ" * 200 + "\n").encode("utf-8"))
 
     evidence = _untracked_evidence(tmp_path, _status("cjk.py"), file_limit=3, byte_limit=100)
 
