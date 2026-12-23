@@ -38,7 +38,10 @@ def _values(path: Path) -> list[int]:
 
 def test_concurrent_processes_keep_every_usage_record(tmp_path) -> None:
     path = tmp_path / "usage.jsonl"
-    writers, per_writer = 8, 4
+    # 8 writers x 16 records: measured against the unserialized appender this
+    # loses rows in essentially every round, whereas 32 records let a regression
+    # pass by luck in roughly a quarter of the rounds.
+    writers, per_writer = 8, 16
     children = [
         subprocess.Popen(
             [sys.executable, "-c", CHILD, str(path), str(index * per_writer), str(per_writer)]

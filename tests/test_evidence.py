@@ -48,6 +48,9 @@ async def test_command_evidence_records_exit_and_bounded_output(tmp_path) -> Non
     marker, _, last_line = tail.rstrip(LF).rpartition(LF)
     assert "earlier bytes omitted" in marker
     assert set(last_line) == {"x"}
+    # The tail must use the byte budget: 99 x's where the line ends with LF and
+    # 98 where it ends with CRLF, never fewer.
+    assert len(last_line) in (98, 99)
     assert len(last_line.encode("utf-8")) <= 100
     assert "earlier bytes omitted" in result.stdout_tail
     assert result.stderr_tail.replace(CR, "") == "problem" + LF

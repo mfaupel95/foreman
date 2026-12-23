@@ -473,12 +473,13 @@ async def test_terminate_without_process_is_noop() -> None:
 
 
 @pytest.mark.asyncio
-@POSIX_TERMINATION
 async def test_terminate_after_exit_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_killpg(*args, **kwargs):  # pragma: no cover - must not be called
         raise AssertionError("killpg must not run for an exited process")
 
-    monkeypatch.setattr(os, "killpg", fake_killpg)
+    # raising=False: os.killpg does not exist on Windows, but this guard returns
+    # before either platform branch, so the test is meaningful on both.
+    monkeypatch.setattr(os, "killpg", fake_killpg, raising=False)
     worker = HermesWorker()
     process = FakeProcess()
     process.returncode = 0

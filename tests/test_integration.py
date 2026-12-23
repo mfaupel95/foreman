@@ -46,28 +46,47 @@ def config(**updates) -> FactoryConfig:
     return FactoryConfig(**values)
 
 
-@pytest.mark.asyncio
-async def test_full_simulated_factory_assesses_live_and_verifies(tmp_path) -> None:
-    model = FakeForemanModel(
-        [
-            score(implementation_complete=0.31, meaningful_progress=0.88),
-            score(implementation_complete=0.72, meaningful_progress=0.94),
-            score(
-                implementation_complete=0.96,
-                tests_sufficient=0.91,
-                requirements_satisfied=0.92,
-                needs_verification=0.93,
-                ready_to_finish=0.68,
-            ),
-            score(
+class ProgressKeyedModel:
+    """Assess from what has happened, not from the call ordinal.
+
+    The scripted `FakeForemanModel` list is consumed per call, so the outcome
+    depended on how often the wall-clock watch loop happened to assess (a 30-50%
+    flake on Windows). Keying on the observed worker history keeps the same
+    scenario - work, then verify, then finish - without clock coupling.
+    """
+
+    def __init__(self) -> None:
+        self.calls = []
+
+    async def assess(self, observation, checks):
+        del checks
+        self.calls.append(observation)
+        started = {worker.get("worker_type") for worker in observation.worker_history}
+        if "verifier" in started:
+            return score(
                 implementation_complete=0.98,
                 tests_sufficient=0.96,
                 requirements_satisfied=0.97,
                 needs_verification=0.04,
                 ready_to_finish=0.98,
-            ),
-        ]
-    )
+            )
+        if "coding" in started and not observation.active_workers:
+            return score(
+                implementation_complete=0.96,
+                tests_sufficient=0.91,
+                requirements_satisfied=0.92,
+                needs_verification=0.93,
+                ready_to_finish=0.68,
+            )
+        return score(implementation_complete=0.31, meaningful_progress=0.88)
+
+    async def close(self) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_full_simulated_factory_assesses_live_and_verifies(tmp_path) -> None:
+    model = ProgressKeyedModel()
 
     def workers(worker_type: WorkerType) -> FakeWorker:
         if worker_type is WorkerType.VERIFIER:
