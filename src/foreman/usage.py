@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +14,44 @@ from typing import Any
 from foreman.request_budget import BudgetedRequest
 
 logger = logging.getLogger(__name__)
+
+_APPEND_LOCK = threading.Lock()
+
+
+def _append_record(path: Path, payload: bytes) -> None:
+    """Append one complete line, serialized across threads and processes.
+
+    ``O_APPEND`` is atomic on POSIX but seek-based on Windows: two handles
+    opened concurrently both seek to the end before writing and one record
+    silently overwrites the other, which is why hooks lost ledger rows there.
+    The write is therefore made under an advisory byte-range lock on Windows
+    and under a process-local thread lock everywhere.
+    """
+    with _APPEND_LOCK:
+        if os.name == "nt":
+            import msvcrt
+
+            descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+            try:
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)
+                try:
+                    os.lseek(descriptor, 0, os.SEEK_END)
+                    if os.write(descriptor, payload) != len(payload):
+                        raise OSError("incomplete decision model usage write")
+                finally:
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+            finally:
+                os.close(descriptor)
+            return
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            # One append write keeps concurrent hook records separate.
+            if os.write(descriptor, payload) != len(payload):
+                raise OSError("incomplete decision model usage write")
+        finally:
+            os.close(descriptor)
 
 
 def _field(value: Any, name: str) -> Any:
@@ -51,14 +90,7 @@ class DecisionUsageRecorder:
             return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            descriptor = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            try:
-                # One append write keeps concurrent hook records separate.
-                payload = (json.dumps(record) + "\n").encode("utf-8")
-                if os.write(descriptor, payload) != len(payload):
-                    raise OSError("incomplete decision model usage write")
-            finally:
-                os.close(descriptor)
+            _append_record(self.path, (json.dumps(record) + "\n").encode("utf-8"))
         except OSError:
             # Missing telemetry must not change a successful supervisory decision.
             logger.warning("Could not append decision model usage record to %s", self.path)

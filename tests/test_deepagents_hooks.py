@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -121,7 +122,10 @@ def test_setup_merges_preserves_and_is_idempotent(tmp_path):
     before = path.read_bytes()
     assert install_deepagents_hooks(path, "/my tools/foreman") is False
     assert path.read_bytes() == before
-    assert path.stat().st_mode & 0o777 == 0o640
+    if os.name != "nt":
+        # Windows has no POSIX permission bits; chmod only toggles the read-only
+        # attribute there, so the preserved mode cannot be asserted.
+        assert path.stat().st_mode & 0o777 == 0o640
 
 
 @pytest.mark.parametrize("contents", [

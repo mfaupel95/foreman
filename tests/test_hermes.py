@@ -368,7 +368,18 @@ async def test_launch_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert "failed to launch Hermes" in result.stderr
 
 
+POSIX_TERMINATION = pytest.mark.skipif(
+    os.name == "nt",
+    reason=(
+        "terminates through SIGTERM/os.killpg and a fake process released by "
+        "terminate(); the Windows taskkill path is covered by "
+        "tests/test_windows_termination.py"
+    ),
+)
+
+
 @pytest.mark.asyncio
+@POSIX_TERMINATION
 async def test_timeout_terminates_process(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     process = HangingProcess()
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create(process))
@@ -384,6 +395,7 @@ async def test_timeout_terminates_process(monkeypatch: pytest.MonkeyPatch, tmp_p
 
 
 @pytest.mark.asyncio
+@POSIX_TERMINATION
 async def test_terminated_run_is_stopped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     process = HangingProcess()
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create(process))
@@ -465,7 +477,9 @@ async def test_terminate_after_exit_is_noop(monkeypatch: pytest.MonkeyPatch) -> 
     def fake_killpg(*args, **kwargs):  # pragma: no cover - must not be called
         raise AssertionError("killpg must not run for an exited process")
 
-    monkeypatch.setattr(os, "killpg", fake_killpg)
+    # raising=False: os.killpg does not exist on Windows, but this guard returns
+    # before either platform branch, so the test is meaningful on both.
+    monkeypatch.setattr(os, "killpg", fake_killpg, raising=False)
     worker = HermesWorker()
     process = FakeProcess()
     process.returncode = 0
@@ -476,6 +490,7 @@ async def test_terminate_after_exit_is_noop(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.mark.asyncio
+@POSIX_TERMINATION
 async def test_terminate_posix_sends_sigterm_to_process_group(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -493,6 +508,7 @@ async def test_terminate_posix_sends_sigterm_to_process_group(
 
 
 @pytest.mark.asyncio
+@POSIX_TERMINATION
 async def test_terminate_posix_escalates_to_sigkill(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -518,6 +534,7 @@ async def test_terminate_posix_escalates_to_sigkill(
 
 
 @pytest.mark.asyncio
+@POSIX_TERMINATION
 async def test_terminate_posix_falls_back_without_process_group(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

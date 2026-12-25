@@ -191,6 +191,9 @@ def tolerated_runtime(tmp_path, model, **kwargs):
             periodic_assessment_seconds=0.1,
             worker_timeout_seconds=1,
             overall_timeout_seconds=1.5,
+            # Up to 18 assessments fit into 1.5 s locally; the default limit of 20
+            # would let a busy machine escalate before the overall timeout.
+            max_iterations=1_000,
             **kwargs,
         ),
         worker_factory=lambda _: FakeWorker(wait_forever=True, output_lines=[]),
